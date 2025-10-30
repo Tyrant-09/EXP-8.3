@@ -1,0 +1,97 @@
+import express from "express";
+import jwt from "jsonwebtoken";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const app = express();
+app.use(express.json());
+
+const SECRET_KEY = process.env.JWT_SECRET;
+
+// 🧑‍💻 Mock users (in a real app, use a DB)
+const users = [
+  { id: 1, username: "adminUser", password: "admin123", role: "Admin" },
+  { id: 2, username: "moderatorUser", password: "mod123", role: "Moderator" },
+  { id: 3, username: "normalUser", password: "user123", role: "User" },
+];
+
+// 🔐 Login Route — issues JWT
+app.post("/login", (req, res) => {
+  const { username, password } = req.body;
+  const user = users.find(
+    (u) => u.username === username && u.password === password
+  );
+
+  if (!user) return res.status(401).json({ message: "Invalid credentials" });
+
+  const token = jwt.sign(
+    { id: user.id, username: user.username, role: user.role },
+    SECRET_KEY,
+    { expiresIn: "1h" }
+  );
+
+  res.json({ token });
+});
+
+// 🧩 Middleware: Verify Token
+function verifyToken(req, res, next) {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+
+  if (!token) return res.status(403).json({ message: "Token required" });
+
+  jwt.verify(token, SECRET_KEY, (err, user) => {
+    if (err) return res.status(401).json({ message: "Invalid or expired token" });
+    req.user = user;
+    next();
+  });
+}
+
+// 🧩 Middleware: Role Authorization
+function authorizeRoles(...allowedRoles) {
+  return (req, res, next) => {
+    if (!allowedRoles.includes(req.user.role)) {
+      return res
+        .status(403)
+        .json({ message: "Access denied: insufficient role" });
+    }
+    next();
+  };
+}
+
+// 🧭 Protected Routes
+app.get(
+  "/admin-dashboard",
+  verifyToken,
+  authorizeRoles("Admin"),
+  (req, res) => {
+    res.json({
+      message: "Welcome to the Admin dashboard",
+      user: req.user,
+    });
+  }
+);
+
+app.get(
+  "/moderator-panel",
+  verifyToken,
+  authorizeRoles("Moderator"),
+  (req, res) => {
+    res.json({
+      message: "Welcome to the Moderator panel",
+      user: req.user,
+    });
+  }
+);
+
+app.get("/user-profile", verifyToken, (req, res) => {
+  res.json({
+    message: `Welcome to your profile, ${req.user.username}.`,
+    user: req.user,
+  });
+});
+
+app.listen(process.env.PORT, () =>
+  console.log(`🚀 Server running on port ${process.env.PORT}`)
+);
